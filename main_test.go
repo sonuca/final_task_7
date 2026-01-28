@@ -1,8 +1,10 @@
 package main
 
 import (
+	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -46,5 +48,88 @@ func TestCafeWhenOk(t *testing.T) {
 		handler.ServeHTTP(response, req)
 
 		assert.Equal(t, http.StatusOK, response.Code)
+	}
+}
+
+// Отправить запросы с различными значениями count и подсчитать количество возвращаемых записей
+func TestCafeCount(t *testing.T) {
+	handler := http.HandlerFunc(mainHandle)
+
+	city := "moscow"
+	total := len(cafeList[city])
+
+	requests := []struct {
+		count int // передаваемое значение count
+		want  int // ожидаемое количество кафе в ответе
+	}{
+		{0, 0},
+		{1, 1},
+		{2, 2},
+		{100, min(100, total)},
+	}
+
+	for _, v := range requests {
+		response := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/cafe?city="+city+"&count="+strconv.Itoa(v.count), nil)
+
+		handler.ServeHTTP(response, req)
+
+		// проверяем, что запрос успешен
+		require.Equal(t, http.StatusOK, response.Code)
+
+		body := strings.TrimSpace(response.Body.String())
+
+		var got int
+		if body == "" {
+			got = 0
+		} else {
+			got = len(strings.Split(body, ","))
+		}
+
+		assert.Equal(t, v.want, got)
+	}
+}
+
+// Если в запросе есть параметр search, то сервер возвращает все кафе, в названии которых имеется указанная строка
+func TestCafeSearch(t *testing.T) {
+	handler := http.HandlerFunc(mainHandle)
+
+	requests := []struct {
+		search    string // передаваемое значение search
+		wantCount int    // ожидаемое количество кафе в ответе
+	}{
+		{"фасоль", 0},
+		{"кофе", 2},
+		{"вилка", 1},
+	}
+	for _, v := range requests {
+		response := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/cafe?city=moscow&search="+v.search, nil)
+		handler.ServeHTTP(response, req)
+
+		// проверяем успешный ответ
+		require.Equal(t, http.StatusOK, response.Code)
+
+		body := strings.TrimSpace(response.Body.String())
+
+		// разделитель
+		var cafes []string
+		if body != "" {
+			cafes = strings.Split(body, ",")
+		}
+
+		// проверка количества
+		assert.Equal(t, v.wantCount, len(cafes))
+
+		// проверка, что каждое кафе содержит search
+		for _, cafe := range cafes {
+			assert.True(
+				t,
+				strings.Contains(
+					strings.ToLower(cafe),
+					strings.ToLower(v.search),
+				),
+			)
+		}
 	}
 }
